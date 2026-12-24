@@ -18,15 +18,15 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Install Blender, FFmpeg & edge-tts
+      - name: Install Blender, Xvfb, FFmpeg & edge-tts
         run: |
           sudo apt-get update
-          sudo apt-get install -y blender ffmpeg
+          sudo apt-get install -y blender xvfb ffmpeg
           pip install edge-tts numpy
 
       - name: Render 3D Animation in Blender
         run: |
-          blender --background --python make_video.py
+          xvfb-run -a blender --background --python make_video.py
 
       - name: Add Bangla Voiceover & Music
         run: |
