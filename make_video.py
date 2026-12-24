@@ -1,188 +1,178 @@
-import numpy as np
-from PIL import Image, ImageDraw
-import imageio
-import wave
-import subprocess
+import bpy
 import math
+import random
+import os
 
-# ১. ভিডিও সেটিংস: 30 সেকেন্ড, 24 FPS, 9:16 ভার্টিক্যাল
-WIDTH, HEIGHT = 720, 1280
-FPS = 24
-DURATION = 30
-TOTAL_FRAMES = FPS * DURATION
-VIDEO_NO_AUDIO = "temp_mim_rafi.mp4"
-AUDIO_FILE = "temp_mim_rafi.wav"
-FINAL_OUTPUT = "mim_rafi_village_30s.mp4"
+# ১. আগের সব ডিফল্ট অবজেক্ট মুছে ফেলা
+bpy.ops.wm.read_factory_settings(use_empty=True)
 
-# ২. অডিও তৈরি: মিষ্টি কার্টুন মিউজিক + পানির শব্দ + খুশির সাউন্ড
-SAMPLE_RATE = 44100
-t_audio = np.linspace(0, DURATION, int(SAMPLE_RATE * DURATION), endpoint=False)
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items else 'BLENDER_EEVEE'
+scene.render.resolution_x = 720
+scene.render.resolution_y = 1280
+scene.render.resolution_percentage = 100
+scene.fps = 24
+scene.frame_start = 1
+scene.frame_end = 480  # ২০ সেকেন্ড (24 FPS * 20s) - ভয়েসওভারের সাথে মিলিয়ে
+scene.render.image_settings.file_format = 'FFMPEG'
+scene.render.ffmpeg.format = 'MPEG4'
+scene.render.ffmpeg.codec = 'H264'
+scene.render.ffmpeg.constant_rate_factor = 'MEDIUM'
+scene.render.filepath = os.path.abspath("blender_3d_raw.mp4")
 
-notes = [392.00, 440.00, 523.25, 587.33, 659.25, 523.25, 440.00, 392.00]
-melody = np.zeros_like(t_audio)
-beat_dur = 0.45
-for i in range(int(DURATION / beat_dur)):
-    s = int(i * beat_dur * SAMPLE_RATE)
-    e = min(len(t_audio), int((i + 1) * beat_dur * SAMPLE_RATE))
-    freq = notes[i % len(notes)]
-    seg_t = t_audio[s:e] - (i * beat_dur)
-    env = np.exp(-3.5 * seg_t)
-    melody[s:e] = 0.22 * env * (np.sin(2 * np.pi * freq * seg_t) + 0.3 * np.sin(4 * np.pi * freq * seg_t))
+# ২. সুন্দর ৩ডি ম্যাটেরিয়াল (রঙ) তৈরির ফাংশন
+def make_mat(name, color, roughness=0.5):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Roughness"].default_value = roughness
+    return mat
 
-sfx = np.zeros_like(t_audio)
-water_s, water_e = int(13.5 * SAMPLE_RATE), int(18.5 * SAMPLE_RATE)
-noise = np.random.uniform(-1, 1, water_e - water_s)
-sfx[water_s:water_e] += 0.12 * noise * np.sin(np.linspace(0, np.pi, water_e - water_s))
+mat_ground = make_mat("Ground", (0.28, 0.55, 0.22), 0.8)
+mat_courtyard = make_mat("Courtyard", (0.72, 0.56, 0.38), 0.9)
+mat_skin = make_mat("Skin", (0.95, 0.72, 0.58), 0.4)
+mat_pink = make_mat("PinkDress", (0.95, 0.25, 0.55), 0.5)
+mat_yellow = make_mat("YellowShirt", (0.98, 0.80, 0.10), 0.5)
+mat_blue = make_mat("BlueShorts", (0.12, 0.35, 0.85), 0.6)
+mat_hair = make_mat("Hair", (0.05, 0.04, 0.04), 0.4)
+mat_pot = make_mat("Pot", (0.65, 0.25, 0.12), 0.7)
+mat_plant = make_mat("Plant", (0.15, 0.75, 0.20), 0.4)
+mat_flower = make_mat("Flower", (1.0, 0.20, 0.30), 0.3)
+mat_butterfly = make_mat("Butterfly", (1.0, 0.55, 0.05), 0.3)
+mat_banana = make_mat("BananaLeaf", (0.18, 0.62, 0.15), 0.5)
 
-pop_s, pop_e = int(20.0 * SAMPLE_RATE), int(21.0 * SAMPLE_RATE)
-pop_t = np.linspace(0, 1.0, pop_e - pop_s)
-sfx[pop_s:pop_e] += 0.3 * np.exp(-4 * pop_t) * np.sin(2 * np.pi * (400 + 600 * pop_t) * pop_t)
+# ৩. আকাশ ও উষ্ণ সূর্যের আলো (3D Lighting)
+world = bpy.data.worlds.new("VillageWorld")
+scene.world = world
+world.use_nodes = True
+bg = world.node_tree.nodes["Background"]
+bg.inputs[0].default_value = (0.45, 0.78, 1.0, 1.0)
+bg.inputs[1].default_value = 1.0
 
-final_audio = np.clip(melody + sfx, -1.0, 1.0)
-with wave.open(AUDIO_FILE, "w") as wf:
-    wf.setnchannels(1)
-    wf.setsampwidth(2)
-    wf.setframerate(SAMPLE_RATE)
-    wf.writeframes((final_audio * 32767).astype(np.int16).tobytes())
+bpy.ops.object.light_add(type='SUN', location=(5, -5, 10))
+sun = bpy.context.active_object
+sun.data.energy = 3.5
+sun.rotation_euler = (math.radians(45), math.radians(15), math.radians(30))
 
-# ৩. ৩ডি-স্টাইল সফট শেডিং ও গ্রাম্য দৃশ্য আঁকার ফাংশন
-def draw_banana_tree(draw, x, y, scale=1.0, sway=0):
-    w = int(22 * scale)
-    h = int(260 * scale)
-    draw.rectangle([x - w//2, y - h, x + w//2, y], fill=(85, 140, 55))
-    draw.rectangle([x, y - h, x + w//2, y], fill=(65, 115, 40))
-    top_y = y - h
-    for angle, length in [(-150, 170), (-30, 170), (-120, 150), (-60, 150), (-90, 130)]:
-        rad = math.radians(angle + sway)
-        ex = x + int(math.cos(rad) * length * scale)
-        ey = top_y + int(math.sin(rad) * length * scale)
-        draw.polygon([(x, top_y), ((x+ex)//2, (top_y+ey)//2 - int(25*scale)), (ex, ey), ((x+ex)//2, (top_y+ey)//2 + int(25*scale))], fill=(50, 170, 60))
+# ৪. ক্যামেরা সেটআপ (9:16 Vertical)
+bpy.ops.object.camera_add(location=(0, -7.5, 2.2))
+cam = bpy.context.active_object
+cam.rotation_euler = (math.radians(80), 0, 0)
+scene.camera = cam
 
-def draw_mim(draw, x, y, t, happy=False, watering=False):
-    bounce = int(abs(math.sin(t * 7)) * 22) if happy else int(abs(math.sin(t * 2.5)) * 5)
-    cy = y - bounce
-    draw.line([x - 16, cy + 55, x - 18, y + 115], fill=(245, 190, 155), width=11)
-    draw.line([x + 16, cy + 55, x + 18, y + 115], fill=(245, 190, 155), width=11)
-    draw.polygon([(x - 28, cy - 20), (x + 28, cy - 20), (x + 52, cy + 65), (x - 52, cy + 65)], fill=(255, 105, 165))
-    draw.polygon([(x, cy - 20), (x + 28, cy - 20), (x + 52, cy + 65), (x, cy + 65)], fill=(235, 80, 145))
-    hy = cy - 68
-    sway = int(math.sin(t * 6) * 8)
-    draw.ellipse([x - 75, hy - 35 + sway, x - 35, hy + 15 + sway], fill=(35, 25, 25))
-    draw.ellipse([x + 35, hy - 35 - sway, x + 75, hy + 15 - sway], fill=(35, 25, 25))
-    draw.ellipse([x - 45, hy - 42, x + 45, hy + 42], fill=(255, 205, 170))
-    draw.pieslice([x - 46, hy - 44, x + 46, hy + 20], 180, 360, fill=(35, 25, 25))
-    draw.ellipse([x - 24, hy - 10, x - 8, hy + 8], fill=(25, 25, 25))
-    draw.ellipse([x + 8, hy - 10, x + 24, hy + 8], fill=(25, 25, 25))
-    draw.ellipse([x - 20, hy - 7, x - 14, hy - 1], fill=(255, 255, 255))
-    draw.ellipse([x + 12, hy - 7, x + 18, hy - 1], fill=(255, 255, 255))
-    if happy:
-        draw.pieslice([x - 18, hy + 8, x + 18, hy + 30], 0, 180, fill=(220, 60, 80))
+# ৫. গ্রামের সবুজ মাঠ ও উঠান
+bpy.ops.mesh.primitive_plane_add(size=30, location=(0, 0, 0))
+ground = bpy.context.active_object
+ground.data.materials.append(mat_ground)
+
+bpy.ops.mesh.primitive_cylinder_add(radius=3.5, depth=0.04, location=(0, 0, 0.01))
+courtyard = bpy.context.active_object
+courtyard.data.materials.append(mat_courtyard)
+
+# কলাগাছ (3D Banana Trees)
+def create_banana_tree(x, y):
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.15, depth=3.2, location=(x, y, 1.6))
+    trunk = bpy.context.active_object
+    trunk.data.materials.append(mat_banana)
+    for i in range(5):
+        angle = i * (2 * math.pi / 5)
+        bpy.ops.mesh.primitive_cube_add(size=1, location=(x + math.cos(angle)*0.8, y + math.sin(angle)*0.8, 3.1))
+        leaf = bpy.context.active_object
+        leaf.scale = (1.2, 0.35, 0.05)
+        leaf.rotation_euler = (0, math.radians(25), angle)
+        leaf.data.materials.append(mat_banana)
+
+create_banana_tree(-2.4, 2.5)
+create_banana_tree(2.4, 2.2)
+
+# ৬. ৩ডি মিম (Mim - Pink Dress & Two Ponytails)
+bpy.ops.object.empty_add(location=(-1.1, 0, 0))
+mim_root = bpy.context.active_object
+
+bpy.ops.mesh.primitive_cone_add(radius1=0.45, radius2=0.22, depth=0.9, location=(-1.1, 0, 0.85))
+mim_body = bpy.context.active_object
+mim_body.data.materials.append(mat_pink)
+mim_body.parent = mim_root
+mim_body.location = (0, 0, 0.85)
+
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.35, location=(0, 0, 1.62))
+mim_head = bpy.context.active_object
+mim_head.data.materials.append(mat_skin)
+mim_head.parent = mim_root
+
+for side in [-1, 1]:
+    bpy.ops.mesh.primitive_uv_sphere_add(radius=0.16, location=(side * 0.38, 0.05, 1.75))
+    pony = bpy.context.active_object
+    pony.data.materials.append(mat_hair)
+    pony.parent = mim_root
+
+# ৭. ৩ডি রাফি (Rafi - Yellow T-Shirt & Blue Shorts)
+bpy.ops.object.empty_add(location=(1.1, 0, 0))
+rafi_root = bpy.context.active_object
+
+bpy.ops.mesh.primitive_cylinder_add(radius=0.28, depth=0.4, location=(0, 0, 0.6))
+rafi_shorts = bpy.context.active_object
+rafi_shorts.data.materials.append(mat_blue)
+rafi_shorts.parent = rafi_root
+
+bpy.ops.mesh.primitive_cylinder_add(radius=0.30, depth=0.55, location=(0, 0, 1.05))
+rafi_shirt = bpy.context.active_object
+rafi_shirt.data.materials.append(mat_yellow)
+rafi_shirt.parent = rafi_root
+
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.36, location=(0, 0, 1.68))
+rafi_head = bpy.context.active_object
+rafi_head.data.materials.append(mat_skin)
+rafi_head.parent = rafi_root
+
+# ৮. মাটির টব ও চারাগাছ (3D Plant)
+bpy.ops.mesh.primitive_cone_add(radius1=0.22, radius2=0.32, depth=0.45, location=(0, -0.3, 0.225))
+pot = bpy.context.active_object
+pot.data.materials.append(mat_pot)
+
+bpy.ops.mesh.primitive_cylinder_add(radius=0.04, depth=0.6, location=(0, -0.3, 0.65))
+stem = bpy.context.active_object
+stem.data.materials.append(mat_plant)
+
+bpy.ops.mesh.primitive_uv_sphere_add(radius=0.14, location=(0, -0.3, 0.98))
+flower = bpy.context.active_object
+flower.data.materials.append(mat_flower)
+
+# ৯. উড়ন্ত প্রজাপতি (3D Butterfly)
+bpy.ops.mesh.primitive_cube_add(size=0.25, location=(0, -0.5, 1.8))
+butterfly = bpy.context.active_object
+butterfly.scale = (1.2, 0.8, 0.05)
+butterfly.data.materials.append(mat_butterfly)
+
+# ১০. অ্যানিমেশন কি-ফ্রেম (0-20 সেকেন্ড)
+for f in range(1, 481, 4):
+    t = f / 24.0
+    # প্রজাপতি উড়ছে
+    butterfly.location = (math.sin(t * 2) * 1.4, -0.5 + math.cos(t * 2) * 0.5, 1.7 + math.sin(t * 5) * 0.25)
+    butterfly.rotation_euler = (0, math.sin(t * 20) * 0.4, t * 2)
+    butterfly.keyframe_insert(data_path="location", frame=f)
+    butterfly.keyframe_insert(data_path="rotation_euler", frame=f)
+
+    # প্রথম ১২ সেকেন্ড গাছ নেতিয়ে থাকবে, এরপর সতেজ হয়ে উঠবে
+    if t < 12.0:
+        stem.rotation_euler = (0, math.radians(40), 0)
+        flower.scale = (0.1, 0.1, 0.1)
+        mim_root.location.z = abs(math.sin(t * 2)) * 0.03
+        rafi_root.location.z = abs(math.cos(t * 2)) * 0.03
     else:
-        draw.arc([x - 14, hy + 12, x + 14, hy + 26], 0, 180, fill=(60, 30, 30), width=3)
-    if watering:
-        draw.line([x + 25, cy - 5, x + 65, cy + 10], fill=(255, 205, 170), width=10)
-        draw.rounded_rectangle([x + 55, cy - 5, x + 95, cy + 30], radius=8, fill=(70, 180, 240))
-    else:
-        wave = int(math.sin(t * 8) * 20) if happy else 0
-        draw.line([x - 28, cy - 5, x - 55, cy + 25 - wave], fill=(255, 205, 170), width=10)
-        draw.line([x + 28, cy - 5, x + 55, cy + 25 - wave], fill=(255, 205, 170), width=10)
+        grow = min(1.0, (t - 12.0) / 2.0)
+        stem.rotation_euler = (0, math.radians(40 * (1 - grow)), 0)
+        flower.scale = (grow, grow, grow)
+        # মিম ও রাফি খুশিতে লাফাচ্ছে
+        mim_root.location.z = abs(math.sin(t * 7)) * 0.25
+        rafi_root.location.z = abs(math.sin(t * 6.5 + 1)) * 0.28
 
-def draw_rafi(draw, x, y, t, happy=False, tilt=0):
-    bounce = int(abs(math.sin(t * 6.5 + 1)) * 25) if happy else int(abs(math.sin(t * 3)) * 5)
-    cy = y - bounce
-    draw.line([x - 16, cy + 50, x - 20, y + 115], fill=(240, 185, 150), width=11)
-    draw.line([x + 16, cy + 50, x + 20, y + 115], fill=(240, 185, 150), width=11)
-    draw.rectangle([x - 32, cy + 25, x + 32, cy + 62], fill=(45, 105, 215))
-    draw.rounded_rectangle([x - 35, cy - 28 + tilt, x + 35, cy + 32 + tilt], radius=12, fill=(255, 210, 40))
-    hy = cy - 72 + tilt
-    draw.ellipse([x - 44, hy - 42, x + 44, hy + 42], fill=(250, 195, 160))
-    draw.pieslice([x - 45, hy - 46, x + 45, hy + 10], 180, 360, fill=(30, 25, 25))
-    draw.ellipse([x - 23, hy - 10, x - 7, hy + 8], fill=(25, 25, 25))
-    draw.ellipse([x + 7, hy - 10, x + 23, hy + 8], fill=(25, 25, 25))
-    draw.ellipse([x - 19, hy - 7, x - 13, hy - 1], fill=(255, 255, 255))
-    draw.ellipse([x + 11, hy - 7, x + 17, hy - 1], fill=(255, 255, 255))
-    if happy:
-        draw.pieslice([x - 20, hy + 8, x + 20, hy + 32], 0, 180, fill=(220, 60, 80))
-    else:
-        draw.arc([x - 15, hy + 10, x + 15, hy + 26], 0, 180, fill=(60, 30, 30), width=3)
-    wave = int(math.cos(t * 8) * 25) if happy else 0
-    draw.line([x - 35, cy - 10 + tilt, x - 65, cy + 20 - wave], fill=(250, 195, 160), width=10)
-    draw.line([x + 35, cy - 10 + tilt, x + 65, cy + 20 - wave], fill=(250, 195, 160), width=10)
+    stem.keyframe_insert(data_path="rotation_euler", frame=f)
+    flower.keyframe_insert(data_path="scale", frame=f)
+    mim_root.keyframe_insert(data_path="location", frame=f)
+    rafi_root.keyframe_insert(data_path="location", frame=f)
 
-# ৪. ফ্রেম রেন্ডার লুপ
-writer = imageio.get_writer(VIDEO_NO_AUDIO, fps=FPS, codec="libx264", quality=8)
-
-for frame in range(TOTAL_FRAMES):
-    t = frame / FPS
-    img = Image.new("RGB", (WIDTH, HEIGHT), (135, 215, 255))
-    draw = ImageDraw.Draw(img)
-
-    draw.ellipse([500, 60, 660, 220], fill=(255, 245, 160))
-    draw.ellipse([520, 80, 640, 200], fill=(255, 225, 70))
-
-    cx1 = int((frame * 1.5) % (WIDTH + 200)) - 100
-    draw.ellipse([cx1, 150, cx1 + 170, 215], fill=(255, 255, 255))
-    draw.ellipse([cx1 + 40, 125, cx1 + 130, 195], fill=(255, 255, 255))
-
-    draw.ellipse([-100, 680, 450, 920], fill=(95, 185, 85))
-    draw.ellipse([300, 660, 850, 920], fill=(80, 170, 75))
-
-    sway = math.sin(t * 2) * 4
-    draw_banana_tree(draw, 110, 820, scale=1.05, sway=sway)
-    draw_banana_tree(draw, 610, 810, scale=0.95, sway=-sway)
-
-    draw.rectangle([250, 700, 470, 820], fill=(225, 195, 155))
-    draw.polygon([(230, 700), (360, 620), (490, 700)], fill=(175, 125, 75))
-
-    draw.rectangle([0, 810, WIDTH, HEIGHT], fill=(230, 195, 140))
-    draw.ellipse([-80, 830, WIDTH + 80, HEIGHT + 100], fill=(215, 175, 120))
-
-    pot_x, pot_y = WIDTH // 2, 1040
-    draw.polygon([(pot_x - 42, pot_y - 45), (pot_x + 42, pot_y - 45), (pot_x + 30, pot_y + 15), (pot_x - 30, pot_y + 15)], fill=(195, 95, 55))
-    
-    if t < 20.0:
-        draw.arc([pot_x - 5, pot_y - 95, pot_x + 45, pot_y - 35], 180, 320, fill=(110, 150, 60), width=7)
-        draw.ellipse([pot_x + 25, pot_y - 85, pot_x + 50, pot_y - 70], fill=(130, 165, 65))
-    else:
-        grow = min(1.0, (t - 20.0) / 1.5)
-        stem_top = pot_y - 45 - int(75 * grow)
-        draw.line([pot_x, pot_y - 45, pot_x, stem_top], fill=(45, 175, 55), width=8)
-        draw.ellipse([pot_x - 35, stem_top + 15, pot_x, stem_top + 35], fill=(60, 195, 70))
-        draw.ellipse([pot_x, stem_top + 10, pot_x + 35, stem_top + 30], fill=(60, 195, 70))
-        draw.ellipse([pot_x - 18, stem_top - 18, pot_x + 18, stem_top + 18], fill=(255, 80, 100))
-        draw.ellipse([pot_x - 8, stem_top - 8, pot_x + 8, stem_top + 8], fill=(255, 225, 50))
-
-    if t < 10.0:
-        draw_mim(draw, 210, 920, t, happy=False)
-        draw_rafi(draw, 510, 920, t, happy=False)
-    elif t < 20.0:
-        rafi_x = 510 - int(math.sin((t - 10) * 1.5) * 40)
-        tilt = int(math.sin(t * 12) * 8) if 10 <= t <= 13 else 0
-        draw_mim(draw, 235, 920, t, happy=False, watering=(t >= 13.5))
-        draw_rafi(draw, rafi_x, 920, t, happy=True, tilt=tilt)
-        if 13.5 <= t <= 18.5:
-            for drop in range(5):
-                dy = pot_y - 110 + int(((frame * 12 + drop * 20) % 75))
-                draw.ellipse([pot_x - 10 + drop * 4, dy, pot_x - 4 + drop * 4, dy + 10], fill=(80, 195, 255))
-    else:
-        draw_mim(draw, 210, 920, t, happy=True)
-        draw_rafi(draw, 510, 920, t, happy=True)
-
-    bx = WIDTH // 2 + int(math.sin(t * 2.2) * 210)
-    by = 760 + int(math.cos(t * 3.5) * 80)
-    flap = int(abs(math.sin(t * 18)) * 18) + 4
-    draw.ellipse([bx - flap - 8, by - 14, bx, by + 10], fill=(255, 165, 0), outline=(80, 40, 0), width=2)
-    draw.ellipse([bx, by - 14, bx + flap + 8, by + 10], fill=(255, 165, 0), outline=(80, 40, 0), width=2)
-    draw.line([bx, by - 12, bx, by + 12], fill=(40, 20, 10), width=3)
-
-    writer.append_data(np.array(img))
-
-writer.close()
-
-# ৫. ভিডিও ও অডিও যুক্ত করা
-subprocess.run([
-    "ffmpeg", "-y", "-i", VIDEO_NO_AUDIO, "-i", AUDIO_FILE,
-    "-c:v", "copy", "-c:a", "aac", "-shortest", FINAL_OUTPUT
-], check=True)
-
-print("Mim & Rafi 30s village animation generated!")
+# রেন্ডার শুরু
+bpy.ops.render.render(animation=True)
+print("Blender 3D animation rendered!")
