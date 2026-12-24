@@ -1,6 +1,5 @@
 import bpy
 import math
-import random
 import os
 
 # ১. আগের সব ডিফল্ট অবজেক্ট মুছে ফেলা
@@ -11,16 +10,16 @@ scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in bpy.types.
 scene.render.resolution_x = 720
 scene.render.resolution_y = 1280
 scene.render.resolution_percentage = 100
-scene.fps = 24
+scene.render.fps = 24
 scene.frame_start = 1
-scene.frame_end = 480  # ২০ সেকেন্ড (24 FPS * 20s) - ভয়েসওভারের সাথে মিলিয়ে
-scene.render.image_settings.file_format = 'FFMPEG'
-scene.render.ffmpeg.format = 'MPEG4'
-scene.render.ffmpeg.codec = 'H264'
-scene.render.ffmpeg.constant_rate_factor = 'MEDIUM'
-scene.render.filepath = os.path.abspath("blender_3d_raw.mp4")
+scene.frame_end = 480  # ২০ সেকেন্ড (24 FPS * 20s)
 
-# ২. সুন্দর ৩ডি ম্যাটেরিয়াল (রঙ) তৈরির ফাংশন
+# সরাসরি MP4-এর বদলে PNG ফ্রেম আউটপুট (সব Blender ভার্সনে কাজ করে)
+os.makedirs("frames", exist_ok=True)
+scene.render.image_settings.file_format = 'PNG'
+scene.render.filepath = os.path.abspath("frames/frame_")
+
+# ২. ৩ডি ম্যাটেরিয়াল (রঙ) তৈরির ফাংশন
 def make_mat(name, color, roughness=0.5):
     mat = bpy.data.materials.new(name=name)
     mat.use_nodes = True
@@ -42,7 +41,7 @@ mat_flower = make_mat("Flower", (1.0, 0.20, 0.30), 0.3)
 mat_butterfly = make_mat("Butterfly", (1.0, 0.55, 0.05), 0.3)
 mat_banana = make_mat("BananaLeaf", (0.18, 0.62, 0.15), 0.5)
 
-# ৩. আকাশ ও উষ্ণ সূর্যের আলো (3D Lighting)
+# ৩. আকাশ ও উষ্ণ সূর্যের আলো
 world = bpy.data.worlds.new("VillageWorld")
 scene.world = world
 world.use_nodes = True
@@ -86,15 +85,14 @@ def create_banana_tree(x, y):
 create_banana_tree(-2.4, 2.5)
 create_banana_tree(2.4, 2.2)
 
-# ৬. ৩ডি মিম (Mim - Pink Dress & Two Ponytails)
+# ৬. ৩ডি মিম (Mim)
 bpy.ops.object.empty_add(location=(-1.1, 0, 0))
 mim_root = bpy.context.active_object
 
-bpy.ops.mesh.primitive_cone_add(radius1=0.45, radius2=0.22, depth=0.9, location=(-1.1, 0, 0.85))
+bpy.ops.mesh.primitive_cone_add(radius1=0.45, radius2=0.22, depth=0.9, location=(0, 0, 0.85))
 mim_body = bpy.context.active_object
 mim_body.data.materials.append(mat_pink)
 mim_body.parent = mim_root
-mim_body.location = (0, 0, 0.85)
 
 bpy.ops.mesh.primitive_uv_sphere_add(radius=0.35, location=(0, 0, 1.62))
 mim_head = bpy.context.active_object
@@ -107,7 +105,7 @@ for side in [-1, 1]:
     pony.data.materials.append(mat_hair)
     pony.parent = mim_root
 
-# ৭. ৩ডি রাফি (Rafi - Yellow T-Shirt & Blue Shorts)
+# ৭. ৩ডি রাফি (Rafi)
 bpy.ops.object.empty_add(location=(1.1, 0, 0))
 rafi_root = bpy.context.active_object
 
@@ -126,7 +124,7 @@ rafi_head = bpy.context.active_object
 rafi_head.data.materials.append(mat_skin)
 rafi_head.parent = rafi_root
 
-# ৮. মাটির টব ও চারাগাছ (3D Plant)
+# ৮. মাটির টব ও চারাগাছ
 bpy.ops.mesh.primitive_cone_add(radius1=0.22, radius2=0.32, depth=0.45, location=(0, -0.3, 0.225))
 pot = bpy.context.active_object
 pot.data.materials.append(mat_pot)
@@ -139,22 +137,20 @@ bpy.ops.mesh.primitive_uv_sphere_add(radius=0.14, location=(0, -0.3, 0.98))
 flower = bpy.context.active_object
 flower.data.materials.append(mat_flower)
 
-# ৯. উড়ন্ত প্রজাপতি (3D Butterfly)
+# ৯. উড়ন্ত প্রজাপতি
 bpy.ops.mesh.primitive_cube_add(size=0.25, location=(0, -0.5, 1.8))
 butterfly = bpy.context.active_object
 butterfly.scale = (1.2, 0.8, 0.05)
 butterfly.data.materials.append(mat_butterfly)
 
-# ১০. অ্যানিমেশন কি-ফ্রেম (0-20 সেকেন্ড)
+# ১০. অ্যানিমেশন কি-ফ্রেম
 for f in range(1, 481, 4):
     t = f / 24.0
-    # প্রজাপতি উড়ছে
     butterfly.location = (math.sin(t * 2) * 1.4, -0.5 + math.cos(t * 2) * 0.5, 1.7 + math.sin(t * 5) * 0.25)
     butterfly.rotation_euler = (0, math.sin(t * 20) * 0.4, t * 2)
     butterfly.keyframe_insert(data_path="location", frame=f)
     butterfly.keyframe_insert(data_path="rotation_euler", frame=f)
 
-    # প্রথম ১২ সেকেন্ড গাছ নেতিয়ে থাকবে, এরপর সতেজ হয়ে উঠবে
     if t < 12.0:
         stem.rotation_euler = (0, math.radians(40), 0)
         flower.scale = (0.1, 0.1, 0.1)
@@ -164,7 +160,6 @@ for f in range(1, 481, 4):
         grow = min(1.0, (t - 12.0) / 2.0)
         stem.rotation_euler = (0, math.radians(40 * (1 - grow)), 0)
         flower.scale = (grow, grow, grow)
-        # মিম ও রাফি খুশিতে লাফাচ্ছে
         mim_root.location.z = abs(math.sin(t * 7)) * 0.25
         rafi_root.location.z = abs(math.sin(t * 6.5 + 1)) * 0.28
 
@@ -173,6 +168,5 @@ for f in range(1, 481, 4):
     mim_root.keyframe_insert(data_path="location", frame=f)
     rafi_root.keyframe_insert(data_path="location", frame=f)
 
-# রেন্ডার শুরু
 bpy.ops.render.render(animation=True)
-print("Blender 3D animation rendered!")
+print("All 3D PNG frames rendered successfully!")
