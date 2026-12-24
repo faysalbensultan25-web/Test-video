@@ -1,4 +1,4 @@
-name: Render 12s Video
+name: Render 30s Video with Sound
 
 on:
   push:
@@ -18,16 +18,17 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Install required libraries
+      - name: Install FFmpeg and Python libraries
         run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg
           pip install pillow numpy imageio[ffmpeg]
 
-      - name: Run Python script to create video
+      - name: Run Python script to create 30s video
         run: |
           python make_video.py
 
       - name: Upload generated MP4 video
         uses: actions/upload-artifact@v4
         with:
-          name: cartoon-video-12s
-          path: cartoon_short_12s.mp4
+          name: cartoon-video-30s-sound
+          path: cartoon_short_30s.mp4
