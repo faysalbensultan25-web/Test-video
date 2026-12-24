@@ -1,0 +1,33 @@
+name: Render 12s Video
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-video:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install required libraries
+        run: |
+          pip install pillow numpy imageio[ffmpeg]
+
+      - name: Run Python script to create video
+        run: |
+          python make_video.py
+
+      - name: Upload generated MP4 video
+        uses: actions/upload-artifact@v4
+        with:
+          name: cartoon-video-12s
+          path: cartoon_short_12s.mp4
