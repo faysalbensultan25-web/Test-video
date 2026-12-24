@@ -1,4 +1,4 @@
-name: Render Mim and Rafi 30s Video
+name: Render 3D Video with Voiceover & Music
 
 on:
   push:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  build-video:
+  build-3d-video:
     runs-on: ubuntu-latest
 
     steps:
@@ -18,17 +18,22 @@ jobs:
         with:
           python-version: '3.10'
 
-      - name: Install FFmpeg and Python libraries
+      - name: Install Blender, FFmpeg & edge-tts
         run: |
-          sudo apt-get update && sudo apt-get install -y ffmpeg
-          pip install pillow numpy imageio[ffmpeg]
+          sudo apt-get update
+          sudo apt-get install -y blender ffmpeg
+          pip install edge-tts numpy
 
-      - name: Run Python script to create 30s video
+      - name: Render 3D Animation in Blender
         run: |
-          python make_video.py
+          blender --background --python make_video.py
 
-      - name: Upload generated MP4 video
+      - name: Add Bangla Voiceover & Music
+        run: |
+          python add_audio.py
+
+      - name: Upload Final 3D MP4 Video
         uses: actions/upload-artifact@v4
         with:
-          name: mim-rafi-village-30s
-          path: mim_rafi_village_30s.mp4
+          name: mim-rafi-3d-bangla-video
+          path: mim_rafi_3d_bangla.mp4
