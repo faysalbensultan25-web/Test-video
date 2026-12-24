@@ -6,15 +6,19 @@ import os
 bpy.ops.wm.read_factory_settings(use_empty=True)
 
 scene = bpy.context.scene
-scene.render.engine = 'BLENDER_EEVEE_NEXT' if 'BLENDER_EEVEE_NEXT' in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items else 'BLENDER_EEVEE'
-scene.render.resolution_x = 720
-scene.render.resolution_y = 1280
+# GPU ছাড়া ক্লাউড সার্ভারে ক্র্যাশ এড়াতে CPU-ভিত্তিক CYCLES ব্যবহার
+scene.render.engine = 'CYCLES'
+scene.cycles.device = 'CPU'
+scene.cycles.samples = 8  # খুব দ্রুত রেন্ডারের জন্য
+scene.cycles.use_denoising = False
+
+scene.render.resolution_x = 540
+scene.render.resolution_y = 960
 scene.render.resolution_percentage = 100
 scene.render.fps = 24
 scene.frame_start = 1
-scene.frame_end = 480  # ২০ সেকেন্ড (24 FPS * 20s)
+scene.frame_end = 360  # ১৫ সেকেন্ড (24 FPS * 15s) - দ্রুত রেন্ডারের জন্য
 
-# সরাসরি MP4-এর বদলে PNG ফ্রেম আউটপুট (সব Blender ভার্সনে কাজ করে)
 os.makedirs("frames", exist_ok=True)
 scene.render.image_settings.file_format = 'PNG'
 scene.render.filepath = os.path.abspath("frames/frame_")
@@ -22,7 +26,8 @@ scene.render.filepath = os.path.abspath("frames/frame_")
 # ২. ৩ডি ম্যাটেরিয়াল (রঙ) তৈরির ফাংশন
 def make_mat(name, color, roughness=0.5):
     mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
+    if not mat.use_nodes:
+        mat.use_nodes = True
     bsdf = mat.node_tree.nodes.get("Principled BSDF")
     bsdf.inputs["Base Color"].default_value = (*color, 1.0)
     bsdf.inputs["Roughness"].default_value = roughness
@@ -44,10 +49,11 @@ mat_banana = make_mat("BananaLeaf", (0.18, 0.62, 0.15), 0.5)
 # ৩. আকাশ ও উষ্ণ সূর্যের আলো
 world = bpy.data.worlds.new("VillageWorld")
 scene.world = world
-world.use_nodes = True
+if not world.use_nodes:
+    world.use_nodes = True
 bg = world.node_tree.nodes["Background"]
 bg.inputs[0].default_value = (0.45, 0.78, 1.0, 1.0)
-bg.inputs[1].default_value = 1.0
+bg.inputs[1].default_value = 1.2
 
 bpy.ops.object.light_add(type='SUN', location=(5, -5, 10))
 sun = bpy.context.active_object
@@ -143,21 +149,21 @@ butterfly = bpy.context.active_object
 butterfly.scale = (1.2, 0.8, 0.05)
 butterfly.data.materials.append(mat_butterfly)
 
-# ১০. অ্যানিমেশন কি-ফ্রেম
-for f in range(1, 481, 4):
+# ১০. অ্যানিমেশন কি-ফ্রেম (0-15 সেকেন্ড)
+for f in range(1, 361, 4):
     t = f / 24.0
     butterfly.location = (math.sin(t * 2) * 1.4, -0.5 + math.cos(t * 2) * 0.5, 1.7 + math.sin(t * 5) * 0.25)
     butterfly.rotation_euler = (0, math.sin(t * 20) * 0.4, t * 2)
     butterfly.keyframe_insert(data_path="location", frame=f)
     butterfly.keyframe_insert(data_path="rotation_euler", frame=f)
 
-    if t < 12.0:
+    if t < 8.5:
         stem.rotation_euler = (0, math.radians(40), 0)
         flower.scale = (0.1, 0.1, 0.1)
         mim_root.location.z = abs(math.sin(t * 2)) * 0.03
         rafi_root.location.z = abs(math.cos(t * 2)) * 0.03
     else:
-        grow = min(1.0, (t - 12.0) / 2.0)
+        grow = min(1.0, (t - 8.5) / 1.5)
         stem.rotation_euler = (0, math.radians(40 * (1 - grow)), 0)
         flower.scale = (grow, grow, grow)
         mim_root.location.z = abs(math.sin(t * 7)) * 0.25
