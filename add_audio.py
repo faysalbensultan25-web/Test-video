@@ -4,7 +4,7 @@ import numpy as np
 import wave
 import subprocess
 
-# ১. বাংলা AI ভয়েসওভার তৈরি (মেয়ে কণ্ঠ: Nabanita)
+# ১. বাংলা AI ভয়েসওভার তৈরি
 async def generate_voice():
     story = (
         "সবুজ গ্রামের রোদেলা উঠানে মিম আর রাফি তাদের ছোট্ট চারাগাছটি দেখে মন খারাপ করল। "
@@ -36,15 +36,16 @@ with wave.open("bgm.wav", "w") as wf:
     wf.setframerate(SAMPLE_RATE)
     wf.writeframes((melody * 32767).astype(np.int16).tobytes())
 
-# ৩. ৩ডি ভিডিও + বাংলা ভয়েসওভার + ব্যাকগ্রাউন্ড মিউজিক একসাথে মিক্স করা
+# ৩. PNG ফ্রেম + বাংলা ভয়েসওভার + ব্যাকগ্রাউন্ড মিউজিক একসাথে MP4 বানানো
 subprocess.run([
     "ffmpeg", "-y",
-    "-i", "blender_3d_raw.mp4",
+    "-framerate", "24",
+    "-i", "frames/frame_%04d.png",
     "-i", "voice.mp3",
     "-i", "bgm.wav",
     "-filter_complex", "[1:a]volume=1.4[v];[2:a]volume=0.4[m];[v][m]amix=inputs=2:duration=first[a]",
     "-map", "0:v", "-map", "[a]",
-    "-c:v", "copy", "-c:a", "aac", "-shortest",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
     "mim_rafi_3d_bangla.mp4"
 ], check=True)
 
